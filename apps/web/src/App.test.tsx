@@ -1,4 +1,4 @@
-import { render, screen } from "@testing-library/react";
+import { render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import App from "./App";
@@ -39,5 +39,94 @@ describe("App", () => {
     mockFetch(() => json({ error: "boom" }, 500));
     render(<App />);
     expect(await screen.findByRole("alert")).toHaveTextContent("Failed to load tasks (500)");
+  });
+});
+
+describe("App owner filter", () => {
+  const filterTasks = [
+    { id: "t1", title: "Sign offer and policies", description: "Review and sign.", owner: "new-hire", status: "todo" },
+    { id: "t2", title: "Laptop and accounts", description: "Issue a laptop.", owner: "it", status: "done" },
+    { id: "t3", title: "Meet your manager", description: "First 1:1.", owner: "manager", status: "todo" },
+    { id: "t4", title: "Set up VPN", description: "Install the VPN client.", owner: "it", status: "todo" }
+  ];
+
+  const titles = () =>
+    within(screen.getByRole("list")).getAllByRole("listitem").map((li) => li.querySelector(".title")?.textContent);
+
+  async function renderLoaded(handler: (url: string, init?: RequestInit) => Response = () => json(filterTasks)) {
+    mockFetch(handler);
+    render(<App />);
+    await screen.findByText("Sign offer and policies");
+    return screen.getByRole("combobox", { name: "Show tasks for" });
+  }
+
+  it("shows the filter above the list with All selected by default", async () => {
+    const filter = await renderLoaded();
+    expect(filter).toHaveValue("all");
+    const options = within(filter).getAllByRole("option").map((o) => o.textContent);
+    expect(options).toEqual(["All", "New hire", "Manager", "IT", "HR"]);
+    expect(filter.compareDocumentPosition(screen.getByRole("list")) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(titles()).toHaveLength(4);
+  });
+
+  it("does not show the filter while tasks are loading", () => {
+    mockFetch(() => json(filterTasks));
+    render(<App />);
+    expect(screen.queryByRole("combobox", { name: "Show tasks for" })).not.toBeInTheDocument();
+  });
+
+  it("shows only tasks for the selected owner", async () => {
+    const filter = await renderLoaded();
+    await userEvent.selectOptions(filter, "IT");
+    expect(titles()).toEqual(["Laptop and accounts", "Set up VPN"]);
+    await userEvent.selectOptions(filter, "Manager");
+    expect(titles()).toEqual(["Meet your manager"]);
+  });
+
+  it("shows every task again when All is selected", async () => {
+    const filter = await renderLoaded();
+    await userEvent.selectOptions(filter, "New hire");
+    expect(titles()).toEqual(["Sign offer and policies"]);
+    await userEvent.selectOptions(filter, "All");
+    expect(titles()).toEqual(["Sign offer and policies", "Laptop and accounts", "Meet your manager", "Set up VPN"]);
+  });
+
+  it("shows a message when the selected owner has no tasks", async () => {
+    const filter = await renderLoaded();
+    await userEvent.selectOptions(filter, "HR");
+    expect(screen.getByText("No tasks for HR.")).toBeInTheDocument();
+    expect(screen.queryByRole("list")).not.toBeInTheDocument();
+  });
+
+  it("keeps the progress line counting all tasks whichever filter is selected", async () => {
+    const filter = await renderLoaded();
+    expect(screen.getByText("1 of 4 tasks complete")).toBeInTheDocument();
+    await userEvent.selectOptions(filter, "Manager");
+    expect(screen.getByText("1 of 4 tasks complete")).toBeInTheDocument();
+    await userEvent.selectOptions(filter, "HR");
+    expect(screen.getByText("1 of 4 tasks complete")).toBeInTheDocument();
+  });
+
+  it("keeps a ticked or unticked task visible while a filter is active", async () => {
+    const filter = await renderLoaded((url, init) => {
+      if (init?.method === "PATCH") {
+        const id = url.split("/").pop();
+        const { status } = JSON.parse(String(init.body));
+        return json({ ...filterTasks.find((t) => t.id === id), status });
+      }
+      return json(filterTasks);
+    });
+    await userEvent.selectOptions(filter, "IT");
+
+    await userEvent.click(screen.getByRole("checkbox", { name: /Set up VPN/ }));
+    expect(await screen.findByText("2 of 4 tasks complete")).toBeInTheDocument();
+    expect(screen.getByRole("checkbox", { name: /Set up VPN/ })).toBeChecked();
+
+    await userEvent.click(screen.getByRole("checkbox", { name: /Laptop and accounts/ }));
+    expect(await screen.findByText("1 of 4 tasks complete")).toBeInTheDocument();
+    expect(screen.getByRole("checkbox", { name: /Laptop and accounts/ })).not.toBeChecked();
+
+    expect(filter).toHaveValue("it");
+    expect(titles()).toEqual(["Laptop and accounts", "Set up VPN"]);
   });
 });
