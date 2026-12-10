@@ -1,10 +1,12 @@
 import { useEffect, useState } from "react";
 import { fetchTasks, setTaskStatus, type OnboardingTask } from "./api";
+import { OwnerFilter, ownerLabels, type OwnerFilterValue } from "./components/OwnerFilter";
 import { TaskList } from "./components/TaskList";
 
 export default function App() {
   const [tasks, setTasks] = useState<OnboardingTask[] | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [ownerFilter, setOwnerFilter] = useState<OwnerFilterValue>("all");
 
   useEffect(() => {
     fetchTasks()
@@ -22,6 +24,8 @@ export default function App() {
   }
 
   const done = tasks?.filter((t) => t.status === "done").length ?? 0;
+  const visibleTasks =
+    ownerFilter === "all" ? tasks ?? [] : (tasks ?? []).filter((t) => t.owner === ownerFilter);
 
   return (
     <main>
@@ -33,7 +37,12 @@ export default function App() {
           <p className="progress">
             {done} of {tasks.length} tasks complete
           </p>
-          <TaskList tasks={tasks} onToggle={toggle} />
+          <OwnerFilter value={ownerFilter} onChange={setOwnerFilter} />
+          {ownerFilter !== "all" && visibleTasks.length === 0 ? (
+            <p>No tasks for {ownerLabels[ownerFilter]}.</p>
+          ) : (
+            <TaskList tasks={visibleTasks} onToggle={toggle} />
+          )}
         </>
       )}
     </main>
