@@ -1,0 +1,9 @@
+body { font-family: system-ui, sans-serif; margin: 0; background: #f6f7fb; color: #1a1d2e; }
+main { max-width: 720px; margin: 3rem auto; padding: 0 1rem; }
+.progress { color: #4b3fa8; font-weight: 600; }
+.task-list { list-style: none; padding: 0; }
+.task-list li { background: #fff; border-radius: 8px; padding: 1rem; margin-bottom: 0.75rem; }
+.task-list li.done .title { text-decoration: line-through; color: #6b7280; }
+.title { font-weight: 600; margin-left: 0.5rem; }
+.description { margin: 0.5rem 0; color: #4a4e69; }
+.owner { font-size: 0.85rem; color: #6b7280; }

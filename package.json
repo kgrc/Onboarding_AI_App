@@ -1,0 +1,16 @@
+{
+  "name": "onboarding-ai-app",
+  "private": true,
+  "version": "0.1.0",
+  "description": "Employee onboarding app: React web front end and Node/Express API",
+  "workspaces": ["apps/api", "apps/web"],
+  "engines": { "node": ">=22" },
+  "scripts": {
+    "dev:api": "npm run dev --workspace apps/api",
+    "dev:web": "npm run dev --workspace apps/web",
+    "typecheck": "npm run typecheck --workspaces",
+    "test": "npm run test --workspaces",
+    "build": "npm run build --workspaces",
+    "check": "npm run typecheck && npm test && npm run build"
+  }
+}
