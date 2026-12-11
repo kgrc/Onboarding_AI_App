@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { fetchTasks, setTaskStatus, type OnboardingTask } from "./api";
 import { OwnerFilter, ownerLabels, type OwnerFilterValue } from "./components/OwnerFilter";
+import { ProgressBar } from "./components/ProgressBar";
 import { TaskList } from "./components/TaskList";
 
 export default function App() {
@@ -37,6 +38,7 @@ export default function App() {
           <p className="progress">
             {done} of {tasks.length} tasks complete
           </p>
+          <ProgressBar done={done} total={tasks.length} />
           <OwnerFilter value={ownerFilter} onChange={setOwnerFilter} />
           {ownerFilter !== "all" && visibleTasks.length === 0 ? (
             <p>No tasks for {ownerLabels[ownerFilter]}.</p>
