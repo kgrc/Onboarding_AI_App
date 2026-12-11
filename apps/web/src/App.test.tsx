@@ -130,3 +130,69 @@ describe("App owner filter", () => {
     expect(titles()).toEqual(["Laptop and accounts", "Set up VPN"]);
   });
 });
+
+describe("App progress bar", () => {
+  const mk = (statuses: string[]) =>
+    statuses.map((status, i) => ({
+      id: `t${i + 1}`, title: `Task ${i + 1}`, description: "d", owner: "it", status
+    }));
+
+  const patchHandler = (list: ReturnType<typeof mk>) => (url: string, init?: RequestInit) => {
+    if (init?.method === "PATCH") {
+      const id = url.split("/").pop();
+      const { status } = JSON.parse(String(init.body));
+      return json({ ...list.find((t) => t.id === id), status });
+    }
+    return json(list);
+  };
+
+  it("shows an accessible bar with the rounded percentage below the progress line", async () => {
+    mockFetch(() => json(mk(["done", "todo", "todo"])));
+    render(<App />);
+    const bar = await screen.findByRole("progressbar", { name: "Onboarding progress" });
+    expect(bar).toHaveAttribute("aria-valuenow", "33");
+    expect(bar).toHaveAttribute("aria-valuemin", "0");
+    expect(bar).toHaveAttribute("aria-valuemax", "100");
+    expect(screen.getByText("33%")).toBeInTheDocument();
+    const line = screen.getByText("1 of 3 tasks complete");
+    expect(line.compareDocumentPosition(bar) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(screen.getByRole("combobox").compareDocumentPosition(bar) & Node.DOCUMENT_POSITION_PRECEDING).toBeTruthy();
+    expect(screen.queryByText("You're all set! Onboarding complete.")).not.toBeInTheDocument();
+  });
+
+  it("shows 25% for one of four tasks", async () => {
+    mockFetch(() => json(mk(["done", "todo", "todo", "todo"])));
+    render(<App />);
+    expect(await screen.findByText("25%")).toBeInTheDocument();
+  });
+
+  it("updates when a task is ticked and unticked", async () => {
+    const list = mk(["todo", "todo"]);
+    mockFetch(patchHandler(list));
+    render(<App />);
+    const bar = await screen.findByRole("progressbar");
+    expect(bar).toHaveAttribute("aria-valuenow", "0");
+    await userEvent.click(screen.getByRole("checkbox", { name: /Task 1/ }));
+    expect(await screen.findByText("50%")).toBeInTheDocument();
+    expect(bar).toHaveAttribute("aria-valuenow", "50");
+    await userEvent.click(screen.getByRole("checkbox", { name: /Task 1/ }));
+    expect(await screen.findByText("0%")).toBeInTheDocument();
+  });
+
+  it("shows 100% and the completion message when every task is done", async () => {
+    mockFetch(patchHandler(mk(["done", "todo"])));
+    render(<App />);
+    await userEvent.click(await screen.findByRole("checkbox", { name: /Task 2/ }));
+    expect(await screen.findByText("100%")).toBeInTheDocument();
+    expect(screen.getByRole("progressbar")).toHaveAttribute("aria-valuenow", "100");
+    expect(screen.getByText("You're all set! Onboarding complete.")).toBeInTheDocument();
+  });
+
+  it("shows no progress bar when there are no tasks", async () => {
+    mockFetch(() => json([]));
+    render(<App />);
+    expect(await screen.findByText("0 of 0 tasks complete")).toBeInTheDocument();
+    expect(screen.queryByRole("progressbar")).not.toBeInTheDocument();
+    expect(screen.queryByText(/Onboarding complete/)).not.toBeInTheDocument();
+  });
+});
