@@ -1,4 +1,5 @@
 import type { OnboardingTask } from "../api";
+import { OwnerBadge } from "./OwnerBadge";
 
 interface Props {
   tasks: OnboardingTask[];
@@ -16,7 +17,7 @@ export function TaskList({ tasks, onToggle }: Props) {
             <span className="title">{task.title}</span>
           </label>
           <p className="description">{task.description}</p>
-          <span className="owner">Owner: {task.owner}</span>
+          <OwnerBadge owner={task.owner} />
         </li>
       ))}
     </ul>
