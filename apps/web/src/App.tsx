@@ -1,25 +1,39 @@
 import { useEffect, useState } from "react";
 import { fetchTasks, setTaskStatus, type OnboardingTask } from "./api";
 import { OwnerFilter, ownerLabels, type OwnerFilterValue } from "./components/OwnerFilter";
+import { LoadError } from "./components/LoadError";
 import { TaskList } from "./components/TaskList";
 
 export default function App() {
   const [tasks, setTasks] = useState<OnboardingTask[] | null>(null);
-  const [error, setError] = useState<string | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState<string | null>(null);
+  const [updateError, setUpdateError] = useState<string | null>(null);
   const [ownerFilter, setOwnerFilter] = useState<OwnerFilterValue>("all");
 
+  async function loadTasks() {
+    setLoading(true);
+    setLoadError(null);
+    try {
+      setTasks(await fetchTasks());
+    } catch (e) {
+      setLoadError((e as Error).message);
+    } finally {
+      setLoading(false);
+    }
+  }
+
   useEffect(() => {
-    fetchTasks()
-      .then(setTasks)
-      .catch((e: Error) => setError(e.message));
+    void loadTasks();
   }, []);
 
   async function toggle(task: OnboardingTask) {
     try {
       const updated = await setTaskStatus(task.id, task.status === "done" ? "todo" : "done");
       setTasks((current) => current?.map((t) => (t.id === updated.id ? updated : t)) ?? null);
+      setUpdateError(null);
     } catch (e) {
-      setError((e as Error).message);
+      setUpdateError((e as Error).message);
     }
   }
 
@@ -30,9 +44,10 @@ export default function App() {
   return (
     <main>
       <h1>Welcome aboard</h1>
-      {error && <p role="alert">{error}</p>}
-      {!tasks && !error && <p>Loading your onboarding plan…</p>}
-      {tasks && (
+      {loading && <p>Loading your onboarding plan…</p>}
+      {!loading && loadError && <LoadError detail={loadError} onRetry={loadTasks} />}
+      {updateError && <p role="alert">{updateError}</p>}
+      {!loading && tasks && (
         <>
           <p className="progress">
             {done} of {tasks.length} tasks complete

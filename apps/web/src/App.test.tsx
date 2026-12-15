@@ -130,3 +130,112 @@ describe("App owner filter", () => {
     expect(titles()).toEqual(["Laptop and accounts", "Set up VPN"]);
   });
 });
+
+describe("App load error and retry", () => {
+  /** Fetch mock whose GET responses come from a queue; each entry may be deferred until resolved by the test. */
+  function mockGetSequence(responses: Array<() => Response | Promise<Response>>, patch?: () => Response) {
+    const fetchMock = vi.fn(async (_url: string, init?: RequestInit) => {
+      if (init?.method === "PATCH" && patch) return patch();
+      const next = responses.shift();
+      if (!next) throw new Error("unexpected fetch");
+      return next();
+    });
+    vi.stubGlobal("fetch", fetchMock);
+    return fetchMock;
+  }
+
+  function deferred() {
+    let resolve!: (r: Response) => void;
+    const promise = new Promise<Response>((r) => (resolve = r));
+    return { promise, resolve };
+  }
+
+  it("shows a friendly message with the technical detail and a Try again button", async () => {
+    mockGetSequence([() => json({ error: "boom" }, 500)]);
+    render(<App />);
+    const alert = await screen.findByRole("alert");
+    expect(alert).toHaveTextContent("We couldn't load your onboarding plan.");
+    const detail = within(alert).getByText("Failed to load tasks (500)");
+    expect(detail.tagName).toBe("SMALL");
+    const button = screen.getByRole("button", { name: "Try again" });
+    expect(alert.compareDocumentPosition(button) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(screen.queryByText("Loading your onboarding plan…")).not.toBeInTheDocument();
+  });
+
+  it("shows loading text while retrying, then the tasks and progress when the retry succeeds", async () => {
+    const retry = deferred();
+    const fetchMock = mockGetSequence([() => json({ error: "boom" }, 500), () => retry.promise]);
+    render(<App />);
+    await userEvent.click(await screen.findByRole("button", { name: "Try again" }));
+
+    expect(await screen.findByText("Loading your onboarding plan…")).toBeInTheDocument();
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Try again" })).not.toBeInTheDocument();
+
+    retry.resolve(json(tasks));
+    expect(await screen.findByText("Sign offer and policies")).toBeInTheDocument();
+    expect(screen.getByText("1 of 2 tasks complete")).toBeInTheDocument();
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Try again" })).not.toBeInTheDocument();
+    expect(screen.queryByText("Loading your onboarding plan…")).not.toBeInTheDocument();
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+  });
+
+  it("shows the error and Try again button again when the retry fails", async () => {
+    mockGetSequence([() => json({ error: "boom" }, 500), () => json({ error: "down" }, 503)]);
+    render(<App />);
+    await userEvent.click(await screen.findByRole("button", { name: "Try again" }));
+
+    expect(await screen.findByText("Failed to load tasks (503)")).toBeInTheDocument();
+    expect(screen.getByRole("alert")).toHaveTextContent("We couldn't load your onboarding plan.");
+    expect(screen.getByRole("button", { name: "Try again" })).toBeInTheDocument();
+    expect(screen.queryByText("Loading your onboarding plan…")).not.toBeInTheDocument();
+  });
+
+  it("shows the error again when fetch itself rejects (network error)", async () => {
+    mockGetSequence([
+      () => json({ error: "boom" }, 500),
+      () => Promise.reject(new TypeError("Failed to fetch"))
+    ]);
+    render(<App />);
+    await userEvent.click(await screen.findByRole("button", { name: "Try again" }));
+    expect(await screen.findByText("Failed to fetch")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Try again" })).toBeInTheDocument();
+  });
+
+  it("cannot start a second retry while one is in progress", async () => {
+    const retry = deferred();
+    const fetchMock = mockGetSequence([() => json({ error: "boom" }, 500), () => retry.promise]);
+    render(<App />);
+    const button = await screen.findByRole("button", { name: "Try again" });
+    await userEvent.click(button);
+    await userEvent.click(button).catch(() => undefined);
+
+    expect(screen.queryByRole("button", { name: "Try again" })).not.toBeInTheDocument();
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+
+    retry.resolve(json(tasks));
+    expect(await screen.findByText("Sign offer and policies")).toBeInTheDocument();
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+  });
+
+  it("shows an update error without hiding the task list, and the list stays usable", async () => {
+    let patchCalls = 0;
+    mockGetSequence([() => json(tasks)], () =>
+      ++patchCalls === 1 ? json({ error: "nope" }, 500) : json({ ...tasks[0], status: "done" })
+    );
+    render(<App />);
+    const checkbox = await screen.findByRole("checkbox", { name: /Sign offer and policies/ });
+    await userEvent.click(checkbox);
+
+    expect(await screen.findByRole("alert")).toHaveTextContent("Failed to update task (500)");
+    expect(screen.getByRole("list")).toBeInTheDocument();
+    expect(screen.getByText("1 of 2 tasks complete")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Try again" })).not.toBeInTheDocument();
+    expect(screen.queryByText("We couldn't load your onboarding plan.")).not.toBeInTheDocument();
+
+    await userEvent.click(screen.getByRole("checkbox", { name: /Sign offer and policies/ }));
+    expect(await screen.findByText("2 of 2 tasks complete")).toBeInTheDocument();
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+  });
+});
