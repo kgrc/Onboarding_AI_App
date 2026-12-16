@@ -14,4 +14,36 @@ main { max-width: 720px; margin: 3rem auto; padding: 0 1rem; }
   padding: 0.1rem 0.6rem;
   border-radius: 999px;
   text-decoration: none;
+.owner { font-size: 0.85rem; color: #6b7280; }
+.load-error [role="alert"] p { margin: 0.25rem 0; }
+.error-detail { font-size: 0.85rem; color: #6b7280; }
+
+.journey, .step-documents { background: #fff; border-radius: 8px; padding: 1rem; margin-bottom: 1rem; }
+.journey h2, .step-documents h2 { font-size: 1.1rem; margin-top: 0; }
+.journey-track { position: relative; }
+.journey-bar { position: absolute; top: 0.85rem; left: 10%; right: 10%; height: 4px; background: #e5e7eb; border-radius: 2px; }
+.journey-bar-fill { height: 100%; background: #4b3fa8; border-radius: 2px; }
+.journey-steps { position: relative; display: flex; list-style: none; padding: 0; margin: 0; }
+.journey-step { flex: 1; display: flex; flex-direction: column; align-items: center; text-align: center; gap: 0.25rem; }
+.journey-step-marker { width: 1.75rem; height: 1.75rem; border-radius: 50%; display: flex; align-items: center; justify-content: center; background: #e5e7eb; color: #fff; font-weight: 700; }
+.journey-step.completed .journey-step-marker { background: #4b3fa8; }
+.journey-step.current .journey-step-marker { background: #fff; border: 3px solid #4b3fa8; }
+.journey-step.current .journey-step-name { color: #4b3fa8; font-weight: 700; }
+.journey-step.upcoming { color: #9ca3af; }
+.journey-step-status { font-size: 0.8rem; }
+.journey-summary { font-weight: 600; margin-bottom: 0; }
+.document-list { list-style: none; padding: 0; }
+.document-list li { border-top: 1px solid #e5e7eb; padding: 0.75rem 0; }
+.document-name { font-weight: 600; }
+.document-status { font-size: 0.8rem; padding: 0.1rem 0.5rem; border-radius: 999px; background: #fef3c7; color: #92400e; }
+.document.submitted .document-status { background: #dcfce7; color: #166534; }
+.document-upload { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem; margin-top: 0.5rem; }
+.document-upload [role="alert"] { flex-basis: 100%; margin: 0; color: #b91c1c; }
+.document-file { margin: 0.25rem 0 0; color: #4a4e69; }
+
+@media (max-width: 600px) {
+  .journey-bar { top: 0; bottom: 0; left: 0.85rem; right: auto; width: 4px; height: auto; }
+  .journey-bar-fill { display: none; }
+  .journey-steps { flex-direction: column; gap: 0.75rem; }
+  .journey-step { flex-direction: row; text-align: left; gap: 0.5rem; }
 }
