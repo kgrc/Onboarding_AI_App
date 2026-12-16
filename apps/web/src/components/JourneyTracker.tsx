@@ -2,11 +2,13 @@ import type { JourneyStep } from "../api";
 
 interface Props {
   steps: JourneyStep[];
+  selectedId?: string;
+  onSelect?: (id: string) => void;
 }
 
 const statusLabels = { completed: "Completed", current: "In progress", upcoming: "Not started" } as const;
 
-export function JourneyTracker({ steps }: Props) {
+export function JourneyTracker({ steps, selectedId, onSelect }: Props) {
   const currentIndex = steps.findIndex((s) => s.status === "current");
   const fill = steps.length > 1 && currentIndex > 0 ? (currentIndex / (steps.length - 1)) * 100 : 0;
   const current = steps[currentIndex];
@@ -28,7 +30,15 @@ export function JourneyTracker({ steps }: Props) {
               <span className="journey-step-marker" aria-hidden="true">
                 {step.status === "completed" ? "✓" : ""}
               </span>
-              <span className="journey-step-name">{step.name}</span>
+              <button
+                type="button"
+                className="journey-step-name"
+                aria-pressed={step.id === selectedId}
+                aria-controls="journey-step-details"
+                onClick={() => onSelect?.(step.id)}
+              >
+                {step.name}
+              </button>
               <span className="journey-step-status">{statusLabels[step.status]}</span>
             </li>
           ))}

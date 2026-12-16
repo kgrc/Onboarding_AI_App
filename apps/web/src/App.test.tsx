@@ -1,4 +1,4 @@
-import { render, screen, within } from "@testing-library/react";
+import { fireEvent, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import App from "./App";
@@ -349,5 +349,293 @@ describe("App hiring journey", () => {
     mockFetch(() => json(tasks));
     render(<App />);
     expect(screen.getByText("Loading your hiring journey…")).toBeInTheDocument();
+  });
+});
+
+describe("App journey step details and profile submission", () => {
+  const MB5 = 5 * 1024 * 1024;
+  const docs = [
+    { id: "id-proof", name: "ID proof", status: "required" },
+    { id: "education-certificates", name: "Education certificates", status: "required" },
+    { id: "previous-employment-letter", name: "Previous employment letter", status: "required" }
+  ];
+  const names = ["Profile submitted", "Screening", "Interviews", "Documents", "Offer rolled out"];
+  const ids = ["profile-submitted", "screening", "interviews", "documents", "offer-rolled-out"];
+  const journeyAt = (current: number, profile?: Record<string, unknown>) =>
+    names.map((name, i) => ({
+      id: ids[i],
+      name,
+      status: i < current ? "completed" : i === current ? "current" : "upcoming",
+      documents: ids[i] === "documents" ? docs : [],
+      ...(i === 0 && profile ? { profile } : {})
+    }));
+  const savedProfile = (body: Record<string, unknown>) => ({
+    fileName: body.fileName,
+    contentType: body.contentType,
+    sizeBytes: body.sizeBytes,
+    submittedAt: "2026-12-16T10:00:00.000Z",
+    rolesOfInterest: String(body.rolesOfInterest ?? "").trim(),
+    preferredLocation: String(body.preferredLocation ?? "").trim()
+  });
+
+  function mockJourney(initial = journeyAt(0)) {
+    const fetchMock = vi.fn(async (url: string, init?: RequestInit) => {
+      if (url === "/api/journey") return json(initial);
+      if (url === "/api/journey/profile" && init?.method === "POST") {
+        return json(journeyAt(1, savedProfile(JSON.parse(String(init.body)))));
+      }
+      return json(tasks);
+    });
+    vi.stubGlobal("fetch", fetchMock);
+    return fetchMock;
+  }
+
+  const profilePosts = (fetchMock: ReturnType<typeof vi.fn>) =>
+    fetchMock.mock.calls.filter(([url, init]) => url === "/api/journey/profile" && init?.method === "POST");
+  const trackerButton = (name: string) => {
+    const ol = document.querySelector("ol.journey-steps") as HTMLElement;
+    return within(ol).getByRole("button", { name: new RegExp(name) });
+  };
+  const trackerItem = (name: string) => trackerButton(name).closest("li") as HTMLElement;
+  const profileInput = () => screen.getByLabelText(/Your profile \(CV or resume\)/) as HTMLInputElement;
+  const submitButton = () => screen.getByRole("button", { name: /^submit/i });
+  function makeFile(name: string, type: string, size = 1000) {
+    const file = new File(["%PDF-1.4 secret contents"], name, { type });
+    Object.defineProperty(file, "size", { value: size });
+    return file;
+  }
+  const choose = (file: File) => fireEvent.change(profileInput(), { target: { files: [file] } });
+
+  it("AC-1 selects the current step by default and shows its details below the tracker", async () => {
+    mockJourney();
+    render(<App />);
+    await screen.findByText("Step 1 of 5: Profile submitted");
+    expect(trackerButton("Profile submitted")).toHaveAttribute("aria-pressed", "true");
+    expect(trackerButton("Screening")).toHaveAttribute("aria-pressed", "false");
+    const input = await screen.findByLabelText(/Your profile \(CV or resume\)/);
+    const tracker = document.querySelector("ol.journey-steps") as HTMLElement;
+    expect(tracker.compareDocumentPosition(input) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  });
+
+  it("AC-1 selecting another started step shows that step's details, like a tab", async () => {
+    mockJourney(journeyAt(3));
+    render(<App />);
+    await screen.findByLabelText("Upload ID proof");
+    expect(trackerButton("Documents")).toHaveAttribute("aria-pressed", "true");
+
+    await userEvent.click(trackerButton("Interviews"));
+    expect(trackerButton("Interviews")).toHaveAttribute("aria-pressed", "true");
+    expect(trackerButton("Documents")).toHaveAttribute("aria-pressed", "false");
+    expect(screen.queryByLabelText("Upload ID proof")).not.toBeInTheDocument();
+    expect(screen.queryByText("This step hasn't started yet.")).not.toBeInTheDocument();
+
+    await userEvent.click(trackerButton("Documents"));
+    expect(await screen.findByLabelText("Upload ID proof")).toBeInTheDocument();
+    // Selecting a step never changes which step is current.
+    expect(screen.getByText("Step 4 of 5: Documents")).toBeInTheDocument();
+  });
+
+  it("AC-2 selecting a step that hasn't started yet shows 'This step hasn't started yet.'", async () => {
+    mockJourney();
+    render(<App />);
+    await screen.findByLabelText(/Your profile \(CV or resume\)/);
+    await userEvent.click(trackerButton("Interviews"));
+    expect(await screen.findByText("This step hasn't started yet.")).toBeInTheDocument();
+    expect(screen.queryByLabelText(/Your profile \(CV or resume\)/)).not.toBeInTheDocument();
+    expect(screen.queryByRole("heading", { name: "Documents for this step" })).not.toBeInTheDocument();
+    expect(screen.getByText("Step 1 of 5: Profile submitted")).toBeInTheDocument();
+  });
+
+  it("AC-2 an upcoming Documents step shows the not-started message, not its upload form", async () => {
+    mockJourney();
+    render(<App />);
+    await screen.findByLabelText(/Your profile \(CV or resume\)/);
+    await userEvent.click(trackerButton("Documents"));
+    expect(await screen.findByText("This step hasn't started yet.")).toBeInTheDocument();
+    expect(screen.queryByLabelText("Upload ID proof")).not.toBeInTheDocument();
+  });
+
+  it("AC-3 / T-6 the current Profile step shows the profile form and no Documents UI", async () => {
+    mockJourney();
+    render(<App />);
+    expect(await screen.findByLabelText(/Your profile \(CV or resume\)/)).toBeInTheDocument();
+    expect(screen.getByLabelText(/Roles you're interested in/)).toBeInTheDocument();
+    expect(screen.getByLabelText(/Preferred location/)).toBeInTheDocument();
+    expect(screen.queryByRole("heading", { name: "Documents for this step" })).not.toBeInTheDocument();
+  });
+
+  it("AC-5 submitting without a profile file shows the error and sends nothing", async () => {
+    const fetchMock = mockJourney();
+    render(<App />);
+    await screen.findByLabelText(/Your profile \(CV or resume\)/);
+    await userEvent.click(submitButton());
+    expect(await screen.findByText("Please upload your profile.")).toBeInTheDocument();
+    expect(profilePosts(fetchMock)).toHaveLength(0);
+  });
+
+  it("AC-6 a wrong-type or over-5 MB file shows an error and sends nothing", async () => {
+    const fetchMock = mockJourney();
+    render(<App />);
+    await screen.findByLabelText(/Your profile \(CV or resume\)/);
+    choose(makeFile("photo.png", "image/png"));
+    await userEvent.click(submitButton());
+    expect(await screen.findByRole("alert")).toBeInTheDocument();
+    choose(makeFile("cv.pdf", "application/pdf", MB5 + 1));
+    await userEvent.click(submitButton());
+    expect(await screen.findByRole("alert")).toBeInTheDocument();
+    expect(profilePosts(fetchMock)).toHaveLength(0);
+  });
+
+  it("AC-7 / AC-8 over-limit text shows an error, sends nothing and keeps the values", async () => {
+    const fetchMock = mockJourney();
+    render(<App />);
+    await screen.findByLabelText(/Your profile \(CV or resume\)/);
+    choose(makeFile("cv.pdf", "application/pdf"));
+    fireEvent.change(screen.getByLabelText(/Roles you're interested in/), { target: { value: "r".repeat(501) } });
+    await userEvent.type(screen.getByLabelText(/Preferred location/), "Chennai");
+    await userEvent.click(submitButton());
+    expect(await screen.findByRole("alert")).toBeInTheDocument();
+    expect(profilePosts(fetchMock)).toHaveLength(0);
+    expect(screen.getByLabelText(/Preferred location/)).toHaveValue("Chennai");
+    expect(profileInput().files?.[0]?.name).toBe("cv.pdf");
+  });
+
+  it("AC-9 / T-5 submits only the file details and empty optional fields, never the file contents", async () => {
+    const fetchMock = mockJourney();
+    render(<App />);
+    await screen.findByLabelText(/Your profile \(CV or resume\)/);
+    choose(makeFile("applicant-cv.pdf", "application/pdf", 2048));
+    await userEvent.click(submitButton());
+    await screen.findByText("Thanks! Your profile has been submitted.");
+    const posts = profilePosts(fetchMock);
+    expect(posts).toHaveLength(1);
+    expect(JSON.parse(String(posts[0][1]?.body))).toEqual({
+      fileName: "applicant-cv.pdf",
+      contentType: "application/pdf",
+      sizeBytes: 2048,
+      rolesOfInterest: "",
+      preferredLocation: ""
+    });
+    expect(String(posts[0][1]?.body)).not.toContain("secret contents");
+  });
+
+  it("F1 sends the docx MIME type when the browser reports application/octet-stream", async () => {
+    const fetchMock = mockJourney();
+    render(<App />);
+    await screen.findByLabelText(/Your profile \(CV or resume\)/);
+    choose(makeFile("cv.docx", "application/octet-stream", 10));
+    await userEvent.click(submitButton());
+    await screen.findByText("Thanks! Your profile has been submitted.");
+    expect(JSON.parse(String(profilePosts(fetchMock)[0][1]?.body)).contentType).toBe(
+      "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+    );
+  });
+
+  it("F4 moves focus to the confirmation message after a successful submit", async () => {
+    mockJourney();
+    render(<App />);
+    await screen.findByLabelText(/Your profile \(CV or resume\)/);
+    choose(makeFile("cv.pdf", "application/pdf"));
+    await userEvent.click(submitButton());
+    const thanks = await screen.findByText("Thanks! Your profile has been submitted.");
+    expect(document.activeElement).toBe(thanks);
+  });
+
+  it("F5 moves focus to the profile field after an empty submit", async () => {
+    mockJourney();
+    render(<App />);
+    await screen.findByLabelText(/Your profile \(CV or resume\)/);
+    await userEvent.click(submitButton());
+    await screen.findByText("Please upload your profile.");
+    expect(document.activeElement).toBe(profileInput());
+    expect(profileInput()).toHaveAttribute("aria-invalid", "true");
+  });
+
+  it("T-5 sends application/msword for a .doc file the browser reports with no type", async () => {
+    const fetchMock = mockJourney();
+    render(<App />);
+    await screen.findByLabelText(/Your profile \(CV or resume\)/);
+    choose(makeFile("old-cv.doc", "", 10));
+    await userEvent.click(submitButton());
+    await screen.findByText("Thanks! Your profile has been submitted.");
+    expect(JSON.parse(String(profilePosts(fetchMock)[0][1]?.body))).toMatchObject({
+      fileName: "old-cv.doc",
+      contentType: "application/msword",
+      sizeBytes: 10
+    });
+  });
+
+  it("AC-10 / AC-11 after submitting shows the thanks message and moves the journey to Screening", async () => {
+    const fetchMock = mockJourney();
+    const { container } = render(<App />);
+    await screen.findByLabelText(/Your profile \(CV or resume\)/);
+    expect(container.querySelector<HTMLElement>(".journey-bar-fill")?.style.width).toBe("0%");
+    choose(makeFile("applicant-cv.pdf", "application/pdf", 2048));
+    await userEvent.type(screen.getByLabelText(/Roles you're interested in/), "Frontend engineer");
+    await userEvent.type(screen.getByLabelText(/Preferred location/), "Chennai");
+    await userEvent.click(submitButton());
+
+    expect(await screen.findByText("Thanks! Your profile has been submitted.")).toBeInTheDocument();
+    expect(screen.getByText("Step 2 of 5: Screening")).toBeInTheDocument();
+    expect(trackerItem("Profile submitted")).toHaveTextContent("Completed");
+    expect(trackerItem("Screening")).toHaveTextContent("In progress");
+    expect(screen.getByRole("listitem", { current: "step" })).toHaveTextContent("Screening");
+    expect(container.querySelector<HTMLElement>(".journey-bar-fill")?.style.width).toBe("25%");
+    expect(JSON.parse(String(profilePosts(fetchMock)[0][1]?.body))).toEqual({
+      fileName: "applicant-cv.pdf",
+      contentType: "application/pdf",
+      sizeBytes: 2048,
+      rolesOfInterest: "Frontend engineer",
+      preferredLocation: "Chennai"
+    });
+  });
+
+  it("AC-12 selecting the completed 'Profile submitted' step shows a read-only summary", async () => {
+    mockJourney();
+    render(<App />);
+    await screen.findByLabelText(/Your profile \(CV or resume\)/);
+    choose(makeFile("applicant-cv.pdf", "application/pdf", 2048));
+    await userEvent.type(screen.getByLabelText(/Roles you're interested in/), "Frontend engineer");
+    await userEvent.click(submitButton());
+    await screen.findByText("Step 2 of 5: Screening");
+
+    await userEvent.click(trackerButton("Profile submitted"));
+    expect(trackerButton("Profile submitted")).toHaveAttribute("aria-pressed", "true");
+    expect(await screen.findByText("applicant-cv.pdf")).toBeInTheDocument();
+    expect(screen.getByText(new Date("2026-12-16T10:00:00.000Z").toLocaleDateString())).toBeInTheDocument();
+    expect(screen.getByText("Frontend engineer")).toBeInTheDocument();
+    expect(screen.getAllByText("Not provided")).toHaveLength(1);
+    expect(screen.queryByLabelText(/Your profile \(CV or resume\)/)).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /^submit/i })).not.toBeInTheDocument();
+  });
+
+  it("AC-12 / AC-16 shows the summary for a profile already submitted when the journey loads", async () => {
+    mockJourney(
+      journeyAt(1, savedProfile({ fileName: "cv.docx", contentType: "application/msword", sizeBytes: 10 }))
+    );
+    render(<App />);
+    await screen.findByText("Step 2 of 5: Screening");
+    expect(trackerButton("Screening")).toHaveAttribute("aria-pressed", "true");
+    await userEvent.click(trackerButton("Profile submitted"));
+    expect(await screen.findByText("cv.docx")).toBeInTheDocument();
+    expect(screen.getAllByText("Not provided")).toHaveLength(2);
+  });
+
+  it("shows the API's error next to the form when the profile submission fails", async () => {
+    const fetchMock = mockJourney();
+    fetchMock.mockImplementation(async (url: string, init?: RequestInit) =>
+      init?.method === "POST"
+        ? json({ error: "Profile has already been submitted" }, 409)
+        : url === "/api/journey"
+          ? json(journeyAt(0))
+          : json(tasks)
+    );
+    render(<App />);
+    await screen.findByLabelText(/Your profile \(CV or resume\)/);
+    choose(makeFile("cv.pdf", "application/pdf"));
+    await userEvent.click(submitButton());
+    expect(await screen.findByRole("alert")).toHaveTextContent("Profile has already been submitted");
+    expect(screen.queryByText("Thanks! Your profile has been submitted.")).not.toBeInTheDocument();
+    expect(screen.getByText("Step 1 of 5: Profile submitted")).toBeInTheDocument();
   });
 });

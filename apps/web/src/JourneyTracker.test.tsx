@@ -1,5 +1,6 @@
 import { render, screen, within } from "@testing-library/react";
-import { describe, expect, it } from "vitest";
+import userEvent from "@testing-library/user-event";
+import { describe, expect, it, vi } from "vitest";
 import type { JourneyStep, StepStatus } from "./api";
 import { JourneyTracker } from "./components/JourneyTracker";
 
@@ -74,5 +75,43 @@ describe("JourneyTracker", () => {
     const { container } = render(<JourneyTracker steps={stepsWithCurrent(4)} />);
     expect(container.querySelector<HTMLElement>(".journey-bar-fill")?.style.width).toBe("100%");
     expect(screen.getByText("Step 5 of 5: Offer rolled out")).toBeInTheDocument();
+  });
+});
+
+describe("JourneyTracker step selection", () => {
+  const stepButton = (name: string) =>
+    within(screen.getByRole("list")).getByRole("button", { name: new RegExp(name) });
+
+  it("AC-1 makes every step a selectable button inside its list item", () => {
+    render(<JourneyTracker steps={stepsWithCurrent(1)} selectedId="screening" onSelect={vi.fn()} />);
+    expect(items()).toHaveLength(5);
+    items().forEach((li, i) => {
+      expect(within(li).getByRole("button", { name: new RegExp(names[i]) })).toBeInTheDocument();
+    });
+  });
+
+  it("AC-1 calls onSelect with the step id when a step is clicked, including upcoming and completed steps", async () => {
+    const onSelect = vi.fn();
+    render(<JourneyTracker steps={stepsWithCurrent(1)} selectedId="screening" onSelect={onSelect} />);
+    await userEvent.click(stepButton("Offer rolled out"));
+    expect(onSelect).toHaveBeenLastCalledWith("offer-rolled-out");
+    await userEvent.click(stepButton("Profile submitted"));
+    expect(onSelect).toHaveBeenLastCalledWith("profile-submitted");
+  });
+
+  it("AC-1 marks only the selected step as pressed", () => {
+    render(<JourneyTracker steps={stepsWithCurrent(1)} selectedId="interviews" onSelect={vi.fn()} />);
+    expect(stepButton("Interviews")).toHaveAttribute("aria-pressed", "true");
+    for (const name of ["Profile submitted", "Screening", "Documents", "Offer rolled out"]) {
+      expect(stepButton(name)).toHaveAttribute("aria-pressed", "false");
+    }
+  });
+
+  it("AC-1 can be operated from the keyboard", async () => {
+    const onSelect = vi.fn();
+    render(<JourneyTracker steps={stepsWithCurrent(0)} selectedId="profile-submitted" onSelect={onSelect} />);
+    stepButton("Documents").focus();
+    await userEvent.keyboard("{Enter}");
+    expect(onSelect).toHaveBeenLastCalledWith("documents");
   });
 });
