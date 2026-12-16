@@ -6,6 +6,14 @@ main { max-width: 720px; margin: 3rem auto; padding: 0 1rem; }
 .task-list li.done .title { text-decoration: line-through; color: #6b7280; }
 .title { font-weight: 600; margin-left: 0.5rem; }
 .description { margin: 0.5rem 0; color: #4a4e69; }
+.owner-badge {
+  display: inline-block;
+  font-size: 0.8rem;
+  font-weight: 600;
+  line-height: 1.4;
+  padding: 0.1rem 0.6rem;
+  border-radius: 999px;
+  text-decoration: none;
 .owner { font-size: 0.85rem; color: #6b7280; }
 .load-error [role="alert"] p { margin: 0.25rem 0; }
 .error-detail { font-size: 0.85rem; color: #6b7280; }

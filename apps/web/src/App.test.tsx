@@ -34,6 +34,13 @@ describe("App", () => {
     expect(screen.getByText("1 of 2 tasks complete")).toBeInTheDocument();
   });
 
+  it("shows an owner badge on every task, including done ones", async () => {
+    mockFetch(() => json(tasks));
+    render(<App />);
+    expect(await screen.findByLabelText("Owner: New hire")).toHaveTextContent("New hire");
+    expect(screen.getByLabelText("Owner: IT")).toHaveTextContent("IT");
+  });
+
   it("marks a task done when its checkbox is ticked", async () => {
     mockFetch((url, init) =>
       init?.method === "PATCH" ? json({ ...tasks[0], status: "done" }) : json(tasks)
