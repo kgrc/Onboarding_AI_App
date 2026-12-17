@@ -1,5 +1,6 @@
 import { render, screen, within } from "@testing-library/react";
-import { describe, expect, it } from "vitest";
+import userEvent from "@testing-library/user-event";
+import { describe, expect, it, vi } from "vitest";
 import type { JourneyStep, StepStatus } from "./api";
 import { JourneyTracker } from "./components/JourneyTracker";
 
@@ -74,5 +75,51 @@ describe("JourneyTracker", () => {
     const { container } = render(<JourneyTracker steps={stepsWithCurrent(4)} />);
     expect(container.querySelector<HTMLElement>(".journey-bar-fill")?.style.width).toBe("100%");
     expect(screen.getByText("Step 5 of 5: Offer rolled out")).toBeInTheDocument();
+  });
+});
+
+describe("JourneyTracker step selection", () => {
+  it("AC-1 renders each step as a selectable button inside its list item", () => {
+    render(<JourneyTracker steps={stepsWithCurrent(0)} onSelectStep={vi.fn()} />);
+    const lis = items();
+    expect(lis).toHaveLength(5);
+    lis.forEach((li, i) => {
+      const button = within(li).getByRole("button");
+      expect(button).toHaveAccessibleName(new RegExp(names[i]));
+      expect(button).toHaveAttribute("type", "button");
+    });
+  });
+
+  it("AC-1 selects the current step by default", () => {
+    render(<JourneyTracker steps={stepsWithCurrent(0)} onSelectStep={vi.fn()} />);
+    const pressed = screen.getAllByRole("button", { pressed: true });
+    expect(pressed).toHaveLength(1);
+    expect(pressed[0]).toHaveAccessibleName(/Profile submitted/);
+    expect(screen.getByRole("button", { name: /Screening/ })).toHaveAttribute("aria-pressed", "false");
+  });
+
+  it("AC-1 marks the step named by selectedStepId as selected instead of the current one", () => {
+    render(<JourneyTracker steps={stepsWithCurrent(1)} selectedStepId="profile-submitted" onSelectStep={vi.fn()} />);
+    const pressed = screen.getAllByRole("button", { pressed: true });
+    expect(pressed).toHaveLength(1);
+    expect(pressed[0]).toHaveAccessibleName(/Profile submitted/);
+    expect(screen.getByRole("button", { name: /Screening/ })).toHaveAttribute("aria-pressed", "false");
+  });
+
+  it("AC-1 calls onSelectStep with the step's id when a step is clicked", async () => {
+    const onSelectStep = vi.fn();
+    render(<JourneyTracker steps={stepsWithCurrent(0)} onSelectStep={onSelectStep} />);
+    await userEvent.click(screen.getByRole("button", { name: /Interviews/ }));
+    expect(onSelectStep).toHaveBeenCalledWith("interviews");
+    await userEvent.click(screen.getByRole("button", { name: /Profile submitted/ }));
+    expect(onSelectStep).toHaveBeenLastCalledWith("profile-submitted");
+  });
+
+  it("AC-11 moves the bar on to 25% and reads 'Step 2 of 5: Screening' when Screening is current", () => {
+    const { container } = render(<JourneyTracker steps={stepsWithCurrent(1)} />);
+    expect(container.querySelector<HTMLElement>(".journey-bar-fill")?.style.width).toBe("25%");
+    expect(screen.getByText("Step 2 of 5: Screening")).toBeInTheDocument();
+    expect(items()[0]).toHaveTextContent("Completed");
+    expect(items()[1]).toHaveAttribute("aria-current", "step");
   });
 });
