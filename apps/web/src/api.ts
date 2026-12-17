@@ -35,11 +35,29 @@ export interface JourneyDocument {
   submittedAt?: string;
 }
 
+export interface ProfileDetails {
+  fileName: string;
+  contentType: string;
+  sizeBytes: number;
+  submittedAt: string;
+  rolesOfInterest: string | null;
+  preferredLocation: string | null;
+}
+
 export interface JourneyStep {
   id: string;
   name: string;
   status: StepStatus;
   documents: JourneyDocument[];
+  profile?: ProfileDetails;
+}
+
+export interface ProfileSubmission {
+  fileName: string;
+  contentType: string;
+  sizeBytes: number;
+  rolesOfInterest?: string;
+  preferredLocation?: string;
 }
 
 export interface DocumentSubmission {
@@ -63,6 +81,19 @@ export async function submitDocument(id: string, body: DocumentSubmission): Prom
   if (!res.ok) {
     const data = (await res.json().catch(() => null)) as { error?: unknown } | null;
     throw new Error(typeof data?.error === "string" ? data.error : `Failed to submit document (${res.status})`);
+  }
+  return res.json();
+}
+
+export async function submitProfile(body: ProfileSubmission): Promise<JourneyStep[]> {
+  const res = await fetch("/api/journey/profile", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(body)
+  });
+  if (!res.ok) {
+    const data = (await res.json().catch(() => null)) as { error?: unknown } | null;
+    throw new Error(typeof data?.error === "string" ? data.error : `Failed to submit profile (${res.status})`);
   }
   return res.json();
 }

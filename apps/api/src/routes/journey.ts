@@ -2,6 +2,9 @@ import { Router } from "express";
 import {
   ALLOWED_CONTENT_TYPES,
   MAX_DOCUMENT_BYTES,
+  MAX_LOCATION_LENGTH,
+  MAX_ROLES_LENGTH,
+  PROFILE_CONTENT_TYPES,
   seedJourney,
   type JourneyDocument,
   type JourneyStep
@@ -14,11 +17,62 @@ function toResponse({ id, name, status, fileName, submittedAt }: JourneyDocument
 
 export function journeyRouter(seed: JourneyStep[] = seedJourney): Router {
   // Each app instance gets its own deep copy, so tests don't leak state into each other.
-  const steps: JourneyStep[] = seed.map((s) => ({ ...s, documents: s.documents.map((d) => ({ ...d })) }));
+  const steps: JourneyStep[] = seed.map((s) => ({
+    ...s,
+    documents: s.documents.map((d) => ({ ...d })),
+    ...(s.profile && { profile: { ...s.profile } })
+  }));
+  const journeyResponse = () => steps.map((s) => ({ ...s, documents: s.documents.map(toResponse) }));
   const router = Router();
 
   router.get("/", (_req, res) => {
-    res.json(steps.map((s) => ({ ...s, documents: s.documents.map(toResponse) })));
+    res.json(journeyResponse());
+  });
+
+  router.post("/profile", (req, res) => {
+    const index = steps.findIndex((s) => s.id === "profile-submitted");
+    const step = steps[index];
+    if (!step) {
+      res.status(404).json({ error: "Profile step not found" });
+      return;
+    }
+    if (step.profile) {
+      res.status(409).json({ error: "Profile has already been submitted" });
+      return;
+    }
+    const { fileName, contentType, sizeBytes, rolesOfInterest, preferredLocation } = (req.body ?? {}) as Record<
+      string,
+      unknown
+    >;
+    const bad = (error: string) => res.status(400).json({ error });
+    if (typeof fileName !== "string" || fileName.trim() === "") return void bad("fileName must be a non-empty string");
+    if (typeof contentType !== "string") return void bad("contentType must be a string");
+    if (typeof sizeBytes !== "number" || !Number.isFinite(sizeBytes) || sizeBytes < 0) {
+      return void bad("sizeBytes must be a number of 0 or more");
+    }
+    for (const [key, value] of Object.entries({ rolesOfInterest, preferredLocation })) {
+      if (value !== undefined && value !== null && typeof value !== "string") return void bad(`${key} must be a string`);
+    }
+    if (!PROFILE_CONTENT_TYPES.includes(contentType)) return void bad("File must be a PDF or Word document");
+    if (sizeBytes > MAX_DOCUMENT_BYTES) return void bad("File is larger than 5 MB");
+    const roles = typeof rolesOfInterest === "string" ? rolesOfInterest : "";
+    const location = typeof preferredLocation === "string" ? preferredLocation : "";
+    if (roles.length > MAX_ROLES_LENGTH) return void bad(`rolesOfInterest must be at most ${MAX_ROLES_LENGTH} characters`);
+    if (location.length > MAX_LOCATION_LENGTH) {
+      return void bad(`preferredLocation must be at most ${MAX_LOCATION_LENGTH} characters`);
+    }
+    step.profile = {
+      fileName,
+      contentType,
+      sizeBytes,
+      submittedAt: new Date().toISOString(),
+      rolesOfInterest: roles.trim() === "" ? null : roles,
+      preferredLocation: location.trim() === "" ? null : location
+    };
+    step.status = "completed";
+    const next = steps[index + 1];
+    if (next) next.status = "current";
+    res.json(journeyResponse());
   });
 
   router.post("/documents/:id", (req, res) => {

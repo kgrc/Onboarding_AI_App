@@ -4,12 +4,15 @@ import {
   fetchTasks,
   setTaskStatus,
   submitDocument,
+  submitProfile,
   type JourneyStep,
   type OnboardingTask
 } from "./api";
 import { JourneyTracker } from "./components/JourneyTracker";
 import { OwnerFilter, ownerLabels, type OwnerFilterValue } from "./components/OwnerFilter";
 import { LoadError } from "./components/LoadError";
+import { ProfileForm, type ProfileFormValues } from "./components/ProfileForm";
+import { ProfileSummary } from "./components/ProfileSummary";
 import { StepDocuments } from "./components/StepDocuments";
 import { TaskList } from "./components/TaskList";
 
@@ -52,7 +55,38 @@ export default function App() {
     );
   }
 
+  const [selectedStepId, setSelectedStepId] = useState<string | null>(null);
+  const [profileThanks, setProfileThanks] = useState(false);
+
+  async function submitJourneyProfile({ file, rolesOfInterest, preferredLocation }: ProfileFormValues) {
+    // Errors propagate to ProfileForm, which shows them next to the profile field.
+    const updated = await submitProfile({
+      fileName: file.name,
+      contentType: file.type,
+      sizeBytes: file.size,
+      ...(rolesOfInterest && { rolesOfInterest }),
+      ...(preferredLocation && { preferredLocation })
+    });
+    setJourney(updated);
+    setSelectedStepId(null);
+    setProfileThanks(true);
+  }
+
   const currentStep = journey?.find((s) => s.status === "current");
+  const selectedStep = journey?.find((s) => s.id === selectedStepId) ?? currentStep;
+
+  function renderStepDetails(step: JourneyStep) {
+    if (step.status === "upcoming") return <p>This step hasn't started yet.</p>;
+    if (step.id === "profile-submitted") {
+      return (
+        <section className="step-profile" aria-labelledby="step-profile-heading">
+          <h2 id="step-profile-heading">Your profile</h2>
+          {step.profile ? <ProfileSummary profile={step.profile} /> : <ProfileForm onSubmit={submitJourneyProfile} />}
+        </section>
+      );
+    }
+    return <StepDocuments documents={step.documents} onSubmit={submitJourneyDocument} />;
+  }
 
   async function toggle(task: OnboardingTask) {
     try {
@@ -77,8 +111,9 @@ export default function App() {
         <p>Loading your hiring journey…</p>
       ) : (
         <>
-          <JourneyTracker steps={journey} />
-          {currentStep && <StepDocuments documents={currentStep.documents} onSubmit={submitJourneyDocument} />}
+          <JourneyTracker steps={journey} selectedStepId={selectedStep?.id} onSelectStep={setSelectedStepId} />
+          {profileThanks && <p role="status">Thanks! Your profile has been submitted.</p>}
+          {selectedStep && renderStepDetails(selectedStep)}
         </>
       )}
       {loading && <p>Loading your onboarding plan…</p>}
