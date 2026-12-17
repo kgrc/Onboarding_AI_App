@@ -17,6 +17,9 @@ main { max-width: 720px; margin: 3rem auto; padding: 0 1rem; }
 .journey-bar-fill { height: 100%; background: #4b3fa8; border-radius: 2px; }
 .journey-steps { position: relative; display: flex; list-style: none; padding: 0; margin: 0; }
 .journey-step { flex: 1; display: flex; flex-direction: column; align-items: center; text-align: center; gap: 0.25rem; }
+.journey-step-button { display: flex; flex-direction: column; align-items: center; gap: 0.25rem; width: 100%; border: 1px solid transparent; border-radius: 8px; background: none; color: inherit; font: inherit; text-align: inherit; padding: 0.35rem 0.25rem; cursor: pointer; }
+.journey-step-button:focus-visible { outline: 3px solid #4b3fa8; outline-offset: 2px; }
+.journey-step-button[aria-pressed="true"] { background: #eeebfa; border-color: #4b3fa8; }
 .journey-step-marker { width: 1.75rem; height: 1.75rem; border-radius: 50%; display: flex; align-items: center; justify-content: center; background: #e5e7eb; color: #fff; font-weight: 700; }
 .journey-step.completed .journey-step-marker { background: #4b3fa8; }
 .journey-step.current .journey-step-marker { background: #fff; border: 3px solid #4b3fa8; }
@@ -38,4 +41,5 @@ main { max-width: 720px; margin: 3rem auto; padding: 0 1rem; }
   .journey-bar-fill { display: none; }
   .journey-steps { flex-direction: column; gap: 0.75rem; }
   .journey-step { flex-direction: row; text-align: left; gap: 0.5rem; }
+  .journey-step-button { flex-direction: row; gap: 0.5rem; }
 }

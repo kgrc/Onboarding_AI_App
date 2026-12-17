@@ -351,3 +351,199 @@ describe("App hiring journey", () => {
     expect(screen.getByText("Loading your hiring journey…")).toBeInTheDocument();
   });
 });
+
+describe("App profile step (story #12)", () => {
+  const upcoming = (id: string, name: string, documents: unknown[] = []) => ({ id, name, status: "upcoming", documents });
+  const laterSteps = [
+    upcoming("interviews", "Interviews"),
+    upcoming("documents", "Documents", [{ id: "id-proof", name: "ID proof", status: "required" }]),
+    upcoming("offer-rolled-out", "Offer rolled out")
+  ];
+  const profileJourney = [
+    { id: "profile-submitted", name: "Profile submitted", status: "current", documents: [] },
+    upcoming("screening", "Screening"),
+    ...laterSteps
+  ];
+  function advancedJourney(body: Record<string, unknown>) {
+    return [
+      {
+        id: "profile-submitted",
+        name: "Profile submitted",
+        status: "completed",
+        documents: [],
+        profile: { ...body, submittedAt: "2026-12-16T12:00:00.000Z" }
+      },
+      { id: "screening", name: "Screening", status: "current", documents: [] },
+      ...laterSteps
+    ];
+  }
+
+  function mockProfile() {
+    const fetchMock = vi.fn(async (url: string, init?: RequestInit) => {
+      if (url === "/api/journey") return json(profileJourney);
+      if (url === "/api/journey/profile" && init?.method === "POST") {
+        return json(advancedJourney(JSON.parse(String(init.body))));
+      }
+      return json(tasks);
+    });
+    vi.stubGlobal("fetch", fetchMock);
+    return fetchMock;
+  }
+
+  const posts = (fetchMock: ReturnType<typeof vi.fn>) =>
+    fetchMock.mock.calls.filter(([, init]) => (init as RequestInit | undefined)?.method === "POST");
+  const stepButton = (name: string) => screen.getByRole("button", { name: new RegExp(`^${name}`) });
+  const stepItem = (name: string) =>
+    screen.getAllByRole("listitem").find((li) => li.querySelector(".journey-step-name")?.textContent === name) as HTMLElement;
+  const profileInput = () => screen.findByLabelText(/Your profile \(CV or resume\)/);
+  const profileForm = async () => (await profileInput()).closest("form") as HTMLFormElement;
+
+  async function submitProfile(fileName = "jane-cv.pdf", roles?: string) {
+    await userEvent.upload(await profileInput(), new File(["x"], fileName, { type: "application/pdf" }));
+    if (roles) await userEvent.type(screen.getByLabelText(/Roles you're interested in/), roles);
+    await userEvent.click(within(await profileForm()).getByRole("button", { name: /submit/i }));
+  }
+
+  it("AC-1/AC-3 selects the current Profile step by default and shows the profile form below the tracker", async () => {
+    mockProfile();
+    render(<App />);
+    const input = await profileInput();
+    expect(stepButton("Profile submitted")).toHaveAttribute("aria-pressed", "true");
+    expect(stepButton("Screening")).toHaveAttribute("aria-pressed", "false");
+    expect(screen.getByRole("heading", { name: "Your hiring journey" }).compareDocumentPosition(input) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(screen.getByLabelText(/Roles you're interested in/)).toBeInTheDocument();
+    expect(screen.getByLabelText(/Preferred location/)).toBeInTheDocument();
+    expect(screen.getByText("Step 1 of 5: Profile submitted")).toBeInTheDocument();
+  });
+
+  it("AC-2 selecting a step that hasn't started shows 'This step hasn't started yet.', and selecting the current step shows the form again", async () => {
+    mockProfile();
+    render(<App />);
+    await profileInput();
+    await userEvent.click(stepButton("Interviews"));
+    expect(await screen.findByText("This step hasn't started yet.")).toBeInTheDocument();
+    expect(stepButton("Interviews")).toHaveAttribute("aria-pressed", "true");
+    expect(stepButton("Profile submitted")).toHaveAttribute("aria-pressed", "false");
+    expect(screen.queryByLabelText(/Your profile \(CV or resume\)/)).not.toBeInTheDocument();
+
+    await userEvent.click(stepButton("Profile submitted"));
+    expect(await profileInput()).toBeInTheDocument();
+    expect(screen.queryByText("This step hasn't started yet.")).not.toBeInTheDocument();
+  });
+
+  it("AC-2 an upcoming step with documents still shows 'This step hasn't started yet.' and no upload pickers", async () => {
+    mockProfile();
+    render(<App />);
+    await profileInput();
+    await userEvent.click(stepButton("Documents"));
+    expect(await screen.findByText("This step hasn't started yet.")).toBeInTheDocument();
+    expect(screen.queryByLabelText("Upload ID proof")).not.toBeInTheDocument();
+  });
+
+  it("AC-5 sends nothing when the form is submitted without a profile file", async () => {
+    const fetchMock = mockProfile();
+    render(<App />);
+    await userEvent.click(within(await profileForm()).getByRole("button", { name: /submit/i }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("Please upload your profile.");
+    expect(posts(fetchMock)).toHaveLength(0);
+  });
+
+  it("AC-9/AC-13 posts only the file details to /api/journey/profile when the optional fields are empty", async () => {
+    const fetchMock = mockProfile();
+    render(<App />);
+    await submitProfile("jane-cv.pdf");
+    await screen.findByText("Thanks! Your profile has been submitted.");
+    const [post] = posts(fetchMock);
+    expect(post[0]).toBe("/api/journey/profile");
+    const body = JSON.parse(String((post[1] as RequestInit).body));
+    expect(body).toMatchObject({ fileName: "jane-cv.pdf", contentType: "application/pdf", sizeBytes: 1 });
+    expect(body.rolesOfInterest ?? "").toBe("");
+    expect(body.preferredLocation ?? "").toBe("");
+  });
+
+  it("AC-10 shows 'Thanks! Your profile has been submitted.' after submitting", async () => {
+    mockProfile();
+    render(<App />);
+    await submitProfile();
+    expect(await screen.findByText("Thanks! Your profile has been submitted.")).toBeInTheDocument();
+  });
+
+  it("moves focus to the thanks message after submitting, as the form unmounts", async () => {
+    mockProfile();
+    render(<App />);
+    await submitProfile();
+    const thanks = await screen.findByText("Thanks! Your profile has been submitted.");
+    expect(thanks).toHaveFocus();
+  });
+
+  it("AC-11 completes 'Profile submitted', makes Screening current, moves the bar on and reads 'Step 2 of 5: Screening'", async () => {
+    mockProfile();
+    const { container } = render(<App />);
+    await profileInput();
+    expect(container.querySelector<HTMLElement>(".journey-bar-fill")?.style.width).toBe("0%");
+    await submitProfile();
+    expect(await screen.findByText("Step 2 of 5: Screening")).toBeInTheDocument();
+    expect(stepItem("Profile submitted")).toHaveTextContent("Completed");
+    expect(stepItem("Profile submitted")).toHaveTextContent("✓");
+    expect(screen.getByRole("listitem", { current: "step" })).toHaveTextContent("Screening");
+    expect(container.querySelector<HTMLElement>(".journey-bar-fill")?.style.width).toBe("25%");
+  });
+
+  it("AC-1/AC-11 moves the selection to Screening after submitting, which is not shown as not started", async () => {
+    mockProfile();
+    render(<App />);
+    await submitProfile();
+    await screen.findByText("Step 2 of 5: Screening");
+    expect(stepButton("Screening")).toHaveAttribute("aria-pressed", "true");
+    expect(stepButton("Profile submitted")).toHaveAttribute("aria-pressed", "false");
+    expect(screen.queryByText("This step hasn't started yet.")).not.toBeInTheDocument();
+    expect(screen.queryByLabelText(/Your profile \(CV or resume\)/)).not.toBeInTheDocument();
+  });
+
+  it("AC-12 selecting the completed Profile step shows a read-only summary with 'Not provided' for the empty location", async () => {
+    mockProfile();
+    render(<App />);
+    await submitProfile("jane-cv.pdf", "Frontend engineer");
+    await screen.findByText("Step 2 of 5: Screening");
+    await userEvent.click(stepButton("Profile submitted"));
+    expect(await screen.findByText("jane-cv.pdf")).toBeInTheDocument();
+    expect(screen.getByText(/16 December 2026/)).toBeInTheDocument();
+    expect(screen.getByText("Frontend engineer")).toBeInTheDocument();
+    expect(screen.getAllByText("Not provided")).toHaveLength(1);
+    expect(screen.queryByLabelText(/Your profile \(CV or resume\)/)).not.toBeInTheDocument();
+    expect(screen.queryByRole("textbox")).not.toBeInTheDocument();
+  });
+
+  it("AC-12 shows the summary for a profile already submitted when the journey loads", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (url: string) =>
+        url === "/api/journey"
+          ? json(advancedJourney({ fileName: "cv.docx", contentType: "application/msword", sizeBytes: 9 }))
+          : json(tasks)
+      )
+    );
+    render(<App />);
+    await screen.findByText("Step 2 of 5: Screening");
+    await userEvent.click(stepButton("Profile submitted"));
+    expect(await screen.findByText("cv.docx")).toBeInTheDocument();
+    expect(screen.getAllByText("Not provided")).toHaveLength(2);
+  });
+
+  it("AC-8 shows the API's error, keeps the form and its values, and does not advance the journey", async () => {
+    const fetchMock = mockProfile();
+    fetchMock.mockImplementation(async (url: string, init?: RequestInit) =>
+      init?.method === "POST"
+        ? json({ error: "Profile has already been submitted" }, 409)
+        : url === "/api/journey"
+          ? json(profileJourney)
+          : json(tasks)
+    );
+    render(<App />);
+    await submitProfile("jane-cv.pdf", "Data analyst");
+    expect(await screen.findByRole("alert")).toHaveTextContent("Profile has already been submitted");
+    expect(screen.getByLabelText(/Roles you're interested in/)).toHaveValue("Data analyst");
+    expect(screen.getByText("Step 1 of 5: Profile submitted")).toBeInTheDocument();
+    expect(screen.queryByText("Thanks! Your profile has been submitted.")).not.toBeInTheDocument();
+  });
+});
